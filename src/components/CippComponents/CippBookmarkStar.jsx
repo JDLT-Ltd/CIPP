@@ -1,9 +1,8 @@
 import { useCallback } from 'react'
+import { CippIcons } from '../../utils/icon-registry'
 import { useRouter } from 'next/router'
 import PropTypes from 'prop-types'
 import { IconButton, Tooltip } from '@mui/material'
-import BookmarkIcon from '@mui/icons-material/Bookmark'
-import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import { MAX_BOOKMARKS, useUserBookmarks } from '../../hooks/use-user-bookmarks'
 
 /**
@@ -17,10 +16,11 @@ const isPathSelfSufficient = (query) =>
 
 export const CippBookmarkStar = ({ label, category = '' }) => {
   const router = useRouter()
-  const { bookmarks, isBookmarked, toggleBookmark } = useUserBookmarks()
+  const { bookmarks, isBookmarked, isOrgBookmark, toggleBookmark } = useUserBookmarks()
 
   const path = router.pathname
-  const bookmarked = isBookmarked(path)
+  const orgBookmarked = isOrgBookmark(path)
+  const bookmarked = orgBookmarked || isBookmarked(path)
 
   const handleToggle = useCallback(() => {
     toggleBookmark({ label, path, category })
@@ -35,7 +35,9 @@ export const CippBookmarkStar = ({ label, category = '' }) => {
   return (
     <Tooltip
       title={
-        atLimit
+        orgBookmarked
+          ? 'Bookmarked by your organisation'
+          : atLimit
           ? `Bookmark limit reached (${MAX_BOOKMARKS})`
           : bookmarked
             ? 'Remove bookmark'
@@ -47,14 +49,14 @@ export const CippBookmarkStar = ({ label, category = '' }) => {
         <IconButton
           size="small"
           onClick={handleToggle}
-          disabled={atLimit}
+          disabled={atLimit || orgBookmarked}
           aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this page'}
           sx={{ p: 0.5, color: bookmarked ? 'primary.main' : 'neutral.500' }}
         >
           {bookmarked ? (
-            <BookmarkIcon fontSize="small" />
+            <CippIcons.Bookmark fontSize="small" />
           ) : (
-            <BookmarkBorderIcon fontSize="small" />
+            <CippIcons.BookmarkBorder fontSize="small" />
           )}
         </IconButton>
       </span>

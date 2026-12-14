@@ -1,25 +1,85 @@
+import { useEffect, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import { resolveCoverImage } from "../CippPdf/resolveCoverImage";
 import { createReportStyles } from "../CippPdf/reportPdfStyles";
-import { applyFooterText, applyWatermarkText, createReportTheme } from "../CippPdf/reportTheme";
+import { applyFooterText, createReportTheme } from "../CippPdf/reportTheme";
 import {
   SAMPLE_BEC,
+  SAMPLE_LICENSING,
+  SAMPLE_MAIL_FLOW,
+  SAMPLE_NHI,
   SAMPLE_PERMISSIONS,
   SAMPLE_SHARING,
+  SAMPLE_STORAGE,
   SAMPLE_TENANT_NAME,
 } from "../CippPdf/previewSampleData";
 
-// The people and figures shown on the mock come from the same sample data the full-report preview
-// renders, not from a second set invented here. They used to disagree — the mock named "Jane Doe"
-// while the real preview of the same report named "Sample User" — which makes the two previews look
-// like different reports rather than two views of one.
-const SAMPLE_ANALYSIS_DATE = new Date(SAMPLE_BEC.becData.ExtractedAt).toLocaleString("en-US", {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+// The people and figures shown on the mock are the headline values of the sample data the live
+// preview renders server-side, not a second set invented here. They used to disagree — the mock
+// named "Jane Doe" while the real preview of the same report named "Sample User" — which makes the
+// two previews look like different reports rather than two views of one.
+// Mirrors Format-CippReportDate (Long and DateTime styles) so the mock dates match the PDF.
+export const DEFAULT_DATE_FORMAT = "D MMMM YYYY";
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+export const isValidDateFormat = (pattern) =>
+  typeof pattern === "string" &&
+  pattern.length <= 30 &&
+  /^(?:(?:[Yy]{4}|[Yy]{2})(?![Yy])|M{1,4}(?!M)|[Dd]{1,2}(?![Dd])|[ ,./-])+$/.test(pattern) &&
+  /y/i.test(pattern) &&
+  /M/.test(pattern) &&
+  /d/i.test(pattern);
+export const formatPreviewDate = (value, dateFormat, withTime = false) => {
+  const date = new Date(value);
+  const long = isValidDateFormat(dateFormat) ? dateFormat : DEFAULT_DATE_FORMAT;
+  const pad = (number) => String(number).padStart(2, "0");
+  const pattern = withTime ? long.replace("MMMM", "MMM") : long;
+  const text = pattern.replace(/[Yy]+|M+|[Dd]+/g, (token) => {
+    if (token[0] === "M") {
+      const month = date.getMonth();
+      if (token.length > 2) return token.length === 3 ? MONTH_NAMES[month].slice(0, 3) : MONTH_NAMES[month];
+      return token.length === 2 ? pad(month + 1) : String(month + 1);
+    }
+    if (token[0].toUpperCase() === "Y") {
+      return token.length === 2 ? pad(date.getFullYear() % 100) : String(date.getFullYear());
+    }
+    return token.length === 2 ? pad(date.getDate()) : String(date.getDate());
+  });
+  if (!withTime) return text;
+  const lower = long.toLowerCase();
+  const monthFirst =
+    long.indexOf("M") < lower.indexOf("d") && lower.indexOf("d") < lower.indexOf("y");
+  const hours = date.getHours();
+  const time = monthFirst
+    ? `${pad(hours % 12 || 12)}:${pad(date.getMinutes())} ${hours < 12 ? "AM" : "PM"}`
+    : `${pad(hours)}:${pad(date.getMinutes())}`;
+  return `${text}${long.includes("MMM") ? "," : ""} ${time}`;
+};
+const becAnalysisDate = (dateFormat) =>
+  `Analysis Date: ${formatPreviewDate(SAMPLE_BEC.becData.ExtractedAt, dateFormat, true)}`;
+const nhiAnalysisDate = (dateFormat) =>
+  `Analysis Date: ${formatPreviewDate(SAMPLE_NHI.extractedAt, dateFormat, true)}`;
+
+const SAMPLE_MAIL_FLOW_TOTAL = Object.values(SAMPLE_MAIL_FLOW.totals).reduce((a, b) => a + b, 0);
+
+// Whole units, as the licensing report quotes its headline figures.
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+}).format;
 
 /**
  * Every report CIPP can produce, in the order they are offered everywhere: the built-in reports
@@ -37,7 +97,7 @@ export const REPORT_COVER_PRESETS = [
   {
     id: "executive",
     label: "Executive Report",
-    // Must match `reportName` on ExecutiveReportDocument — cover-mock `%reportname%` uses this.
+    // Must match the name ExecPreviewBrandingReportPdf renders — cover-mock `%reportname%` uses this.
     reportName: "Executive Summary",
     coverLabel: "Security Assessment",
     title: "Executive",
@@ -61,8 +121,10 @@ export const REPORT_COVER_PRESETS = [
     footer: "Confidential & Proprietary",
   },
   {
+    // The full BEC report - every page. The C-suite summary of the same investigation is `becSummary`
+    // below; both render from the same builder, so branding applied here should be checked on both.
     id: "bec",
-    label: "BEC Remediation",
+    label: "BEC Full Report",
     reportName: "BEC Analysis Report",
     coverLabel: "Security Incident Report",
     title: "BEC Compromise",
@@ -72,7 +134,51 @@ export const REPORT_COVER_PRESETS = [
     // others do not.
     metaPrimary: SAMPLE_BEC.userData.displayName,
     metaSecondary: SAMPLE_BEC.userData.userPrincipalName,
-    metaTertiary: `Analysis Date: ${SAMPLE_ANALYSIS_DATE}`,
+    metaTertiary: becAnalysisDate,
+    footer: "Confidential & Proprietary - For Internal Use Only",
+  },
+  {
+    // The C-suite summary variant of the BEC report: the executive pages only (cover + Executive
+    // Summary). It renders from the same builder as `bec` with -Variant summary, off the same sample
+    // data, so its cover matches the full report but the body is the boardroom read.
+    id: "becSummary",
+    label: "BEC C-Suite Summary",
+    reportName: "BEC Executive Summary",
+    coverLabel: "Security Incident Summary",
+    title: "BEC Compromise",
+    accent: "Summary",
+    subtitle: `Executive summary of the Business Email Compromise investigation for ${SAMPLE_TENANT_NAME}`,
+    metaPrimary: SAMPLE_BEC.userData.displayName,
+    metaSecondary: SAMPLE_BEC.userData.userPrincipalName,
+    metaTertiary: becAnalysisDate,
+    footer: "Confidential & Proprietary - For Internal Use Only",
+  },
+  {
+    // The NHI compromise report: one app or managed identity, named on the cover in place of the tenant.
+    id: "nhi",
+    label: "NHI Compromise Report",
+    reportName: "NHI Compromise Report",
+    coverLabel: "Security Incident Report",
+    title: "App Compromise",
+    accent: "Analysis",
+    subtitle: `Non-Human Identity Investigation Report for ${SAMPLE_TENANT_NAME}`,
+    metaPrimary: SAMPLE_NHI.displayName,
+    metaSecondary: `Application ID ${SAMPLE_NHI.appId}`,
+    metaTertiary: nhiAnalysisDate,
+    footer: "Confidential & Proprietary - For Internal Use Only",
+  },
+  {
+    // The C-suite summary of the same NHI case: the cover and executive summary only.
+    id: "nhiSummary",
+    label: "NHI C-Suite Summary",
+    reportName: "NHI Executive Summary",
+    coverLabel: "Security Incident Report",
+    title: "App Compromise",
+    accent: "Summary",
+    subtitle: `Executive summary of the non-human identity investigation for ${SAMPLE_TENANT_NAME}`,
+    metaPrimary: SAMPLE_NHI.displayName,
+    metaSecondary: `Application ID ${SAMPLE_NHI.appId}`,
+    metaTertiary: nhiAnalysisDate,
     footer: "Confidential & Proprietary - For Internal Use Only",
   },
   {
@@ -104,6 +210,74 @@ export const REPORT_COVER_PRESETS = [
     footer: "Confidential — For Internal Use Only",
   },
   {
+    id: "mailFlow",
+    label: "Mail Flow Report",
+    reportName: "Mail Flow Report",
+    coverLabel: "Email Traffic Review",
+    title: "Mail Flow",
+    accent: "Report",
+    subtitle:
+      "Where email came from, how much of it was delivered, and what was stopped before it reached a mailbox.",
+    metaPrimary: SAMPLE_TENANT_NAME,
+    metaSecondary: `${SAMPLE_MAIL_FLOW_TOTAL.toLocaleString()} messages · ${SAMPLE_MAIL_FLOW.days} days · ${(
+      SAMPLE_MAIL_FLOW.totals.EmailPhish + SAMPLE_MAIL_FLOW.totals.EmailMalware
+    ).toLocaleString()} threats caught`,
+    footer: "Confidential — For Internal Use Only",
+  },
+  {
+    id: "storage",
+    label: "Storage Report",
+    reportName: "Storage Report",
+    coverLabel: "Storage Review",
+    title: "Storage",
+    accent: "Report",
+    subtitle:
+      "Where SharePoint and OneDrive storage is used, how much of it is old file versions, and what can be reclaimed.",
+    metaPrimary: SAMPLE_TENANT_NAME,
+    metaSecondary: `${SAMPLE_STORAGE.sharePointGb}.00 GB SharePoint · ${SAMPLE_STORAGE.teamsGb}.00 GB Teams · ${SAMPLE_STORAGE.oneDriveGb}.00 GB OneDrive`,
+    footer: "Confidential — For Internal Use Only",
+  },
+  {
+    id: "licensing",
+    label: "Licensing Report",
+    reportName: "Licensing Report",
+    coverLabel: "Microsoft 365 Licensing Review",
+    title: "Licensing",
+    accent: "Report",
+    subtitle: `What ${SAMPLE_TENANT_NAME} pays Microsoft for each month, which of it is used, and where the same work could be done for less.`,
+    metaPrimary: SAMPLE_TENANT_NAME,
+    metaSecondary: `${SAMPLE_LICENSING.licensedUsers} people licensed · ${SAMPLE_LICENSING.plans} plans · ${usd(
+      SAMPLE_LICENSING.monthlySpend
+    )} per month`,
+    metaTertiary: `Potential saving: ${usd(SAMPLE_LICENSING.potentialAnnual)} per year`,
+    footer: "Confidential — Prepared for the leadership team",
+  },
+  {
+    id: "baseline",
+    label: "Security Baseline Report",
+    reportName: "Security Baseline Report",
+    coverLabel: "Security Baseline",
+    title: "Baseline",
+    accent: "Report",
+    subtitle:
+      "The security protections in place today, the improvements rolling out next, and the reasons behind each choice.",
+    metaPrimary: SAMPLE_TENANT_NAME,
+    metaSecondary: null,
+    footer: "Confidential & Proprietary",
+  },
+  {
+    id: "domain",
+    label: "Domain Security Report",
+    reportName: "Domain Security Assessment",
+    coverLabel: "Domain Security Assessment",
+    title: "Domain Security",
+    accent: "Assessment",
+    subtitle: "Email security and DNS health across every domain.",
+    metaPrimary: SAMPLE_TENANT_NAME,
+    metaSecondary: null,
+    footer: "Point-in-time assessment of public DNS records",
+  },
+  {
     // Last: this one has no fixed content of its own — it renders whatever an operator assembles in
     // the report builder, so it belongs after the reports that are the same every time.
     id: "reportBuilder",
@@ -131,35 +305,74 @@ export const REPORT_COVER_PRESETS = [
  *
  * `CippBrandingCoverPreview.test.jsx` compares the two and fails if they drift.
  */
+// Loads an uploaded font family ({ id, version, faces }) into the page and returns the CSS family
+// to draw with, or undefined while it loads, when it cannot be loaded or when none is chosen: the
+// text then stays in the font it already had.
+const useReportFont = (font) => {
+  const [family, setFamily] = useState();
+  const id = font?.id;
+  const version = font?.version;
+  const hasBold = Boolean(font?.faces?.includes("bold"));
+  useEffect(() => {
+    setFamily(undefined);
+    if (!id || typeof FontFace === "undefined") return undefined;
+    let current = true;
+    const name = `cipp-report-font-${id}-${version}`;
+    const faces = [
+      { face: "regular", weight: "normal" },
+      ...(hasBold ? [{ face: "bold", weight: "bold" }] : []),
+    ];
+    Promise.all(
+      faces.map(({ face, weight }) =>
+        new FontFace(
+          name,
+          `url(/api/ListReportFonts?familyId=${encodeURIComponent(id)}&face=${face}&v=${encodeURIComponent(version)})`,
+          { weight }
+        ).load()
+      )
+    )
+      .then((loaded) => {
+        if (!current) return;
+        loaded.forEach((face) => document.fonts.add(face));
+        setFamily(`"${name}"`);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [id, version, hasBold]);
+  return family;
+};
+
 const CippBrandingCoverPreview = ({
   colour,
   secondaryColour,
   coverFooterText,
-  watermarkText,
-  watermarkEnabled,
   logo,
   coverImage,
   coverImageId,
   coverStock,
+  coverFade = true,
   reportType = "executive",
+  dateFormat = DEFAULT_DATE_FORMAT,
+  headingFont = null,
+  bodyFont = null,
 }) => {
+  const headingFamily = useReportFont(headingFont);
+  const bodyFamily = useReportFont(bodyFont);
   const theme = createReportTheme({
     colour,
     secondaryColour,
     coverFooterText,
-    watermarkText,
-    watermarkEnabled,
   });
   const styles = createReportStyles(theme);
   const preset =
     REPORT_COVER_PRESETS.find((item) => item.id === reportType) || REPORT_COVER_PRESETS[0];
   const coverSrc = resolveCoverImage({ coverImage, coverImageId, coverStock });
   const showCoverImage = Boolean(coverSrc);
-  const currentDate = new Date().toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const currentDate = formatPreviewDate(new Date(), dateFormat);
+  const metaTertiary =
+    typeof preset.metaTertiary === "function" ? preset.metaTertiary(dateFormat) : preset.metaTertiary;
   // Same substitution + length ceiling the PDF applies — without it, typing %tenantname% in
   // branding shows the token literally in this mock while real reports resolve it.
   const previewVariables = {
@@ -167,7 +380,6 @@ const CippBrandingCoverPreview = ({
     reportname: preset.reportName,
     reportdate: currentDate,
   };
-  const watermarkLabel = applyWatermarkText(theme.watermark.text, previewVariables);
   const coverFooterLabel = applyFooterText(
     theme.coverFooterText || preset.footer,
     previewVariables
@@ -193,6 +405,10 @@ const CippBrandingCoverPreview = ({
         flexDirection: "column",
         justifyContent: "space-between",
         p: { xs: 3, md: 4 },
+        // The title is drawn in the heading font; everything else on the cover in the body font.
+        ...(bodyFamily && {
+          "& .MuiTypography-root:not([data-testid='cover-title'])": { fontFamily: bodyFamily },
+        }),
       }}
     >
       {showCoverImage && (
@@ -206,7 +422,7 @@ const CippBrandingCoverPreview = ({
             width: "100%",
             height: "100%",
             objectFit: "cover",
-            opacity: 0.5,
+            opacity: coverFade ? 0.5 : 1,
             pointerEvents: "none",
           }}
         />
@@ -244,38 +460,6 @@ const CippBrandingCoverPreview = ({
         </Typography>
       </Box>
 
-      {/* Same rule as the PDF: over the artwork and the text, at the same low opacity. */}
-      {theme.watermark.enabled && (
-        <Box
-          data-testid="cover-watermark"
-          sx={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-            zIndex: 2,
-          }}
-        >
-          <Box
-            component="span"
-            sx={{
-              fontSize: { xs: 44, md: 64 },
-              fontWeight: "bold",
-              color: theme.primary,
-              opacity: 0.08,
-              textTransform: "uppercase",
-              letterSpacing: 4,
-              transform: "rotate(-45deg)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {watermarkLabel}
-          </Box>
-        </Box>
-      )}
-
       <Box sx={{ position: "relative", zIndex: 1, flex: 1, pt: 6 }}>
         <Box
           data-testid="cover-label"
@@ -293,6 +477,7 @@ const CippBrandingCoverPreview = ({
             fontWeight: "bold",
             textTransform: "uppercase",
             letterSpacing: 1,
+            fontFamily: bodyFamily,
           }}
         >
           {preset.coverLabel}
@@ -302,6 +487,7 @@ const CippBrandingCoverPreview = ({
           sx={{
             fontSize: { xs: 28, md: 36 },
             fontWeight: "bold",
+            fontFamily: headingFamily,
             color: styles.mainTitle.color,
             lineHeight: 1.1,
             letterSpacing: -0.5,
@@ -334,7 +520,7 @@ const CippBrandingCoverPreview = ({
           {preset.metaSecondary}
         </Typography>
         )}
-        {preset.metaTertiary && (
+        {metaTertiary && (
           <Typography
             sx={{
               fontSize: 11,
@@ -344,7 +530,7 @@ const CippBrandingCoverPreview = ({
               mt: 1,
             }}
           >
-            {preset.metaTertiary}
+            {metaTertiary}
           </Typography>
         )}
       </Box>

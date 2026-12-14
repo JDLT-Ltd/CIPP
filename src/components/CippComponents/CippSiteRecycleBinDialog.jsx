@@ -1,10 +1,11 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material'
-import { RestoreFromTrash } from '@mui/icons-material'
+import { CippIcons } from '../../utils/icon-registry'
 import { CippDataTable } from '../CippTable/CippDataTable'
 import { usePermissions } from '../../hooks/use-permissions'
+import { tenantScope } from '../../utils/tenant-selection'
 
 // Custom-component action dialog: lists a site's recycle bin (first + second stage) and
-// restores selected items via ExecRestoreRecycleBinItems.
+// restores or permanently deletes selected items.
 export const CippSiteRecycleBinDialog = ({
   row,
   tenantFilter,
@@ -21,7 +22,7 @@ export const CippSiteRecycleBinDialog = ({
     {
       label: 'Restore Item',
       type: 'POST',
-      icon: <RestoreFromTrash />,
+      icon: <CippIcons.RestoreFromTrash />,
       url: '/api/ExecRestoreRecycleBinItems',
       data: {
         Ids: 'Id',
@@ -29,9 +30,24 @@ export const CippSiteRecycleBinDialog = ({
         // Literal values: these keys do not exist on the recycle bin rows, so the
         // action data mapper passes them through as-is.
         SiteUrl: siteUrl,
-        tenantFilter: tenant,
+        ...tenantScope(tenant),
       },
       confirmText: 'Restore [LeafName] from the recycle bin?',
+      condition: () => canRestore,
+      multiPost: false,
+    },
+    {
+      label: 'Delete Permanently',
+      type: 'POST',
+      icon: <CippIcons.DeleteForever />,
+      url: '/api/ExecDeleteRecycleBinItems',
+      data: {
+        Ids: 'Id',
+        SiteUrl: siteUrl,
+        ...tenantScope(tenant),
+      },
+      confirmText:
+        'Permanently delete [LeafName] from the recycle bin? It cannot be restored afterwards.',
       condition: () => canRestore,
       multiPost: false,
     },
@@ -51,7 +67,7 @@ export const CippSiteRecycleBinDialog = ({
             url: '/api/ListSiteRecycleBin',
             data: {
               SiteUrl: siteUrl,
-              tenantFilter: tenant,
+              ...tenantScope(tenant),
             },
             dataKey: 'Results',
           }}
